@@ -112,7 +112,7 @@ export interface Employee {
 
 export interface OnboardingRow {
     id: number;
-    employee_id: number | null;
+    employee_id: string | number | null;
     status: string;
     progress: number;
     eno: string | null;
@@ -121,6 +121,9 @@ export interface OnboardingRow {
     pos: string | null;
     ctr: string;
     dh: string | null;
+    face_registered?: boolean;
+    face_registered_at?: string | null;
+    face_image?: string | null;
 }
 
 export interface DepartmentHires { department: string; count: number; color: string }

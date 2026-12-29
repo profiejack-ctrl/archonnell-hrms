@@ -1,0 +1,324 @@
+/* Biometric Face Enrollment Modal (ported from WFM into HRMS design tokens) */
+
+.bio-person {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.65rem 0.85rem;
+    margin-bottom: 1rem;
+    border-radius: 10px;
+    background: var(--bg-secondary, rgba(59, 130, 246, 0.06));
+    border: 1px solid var(--border-color, #e5e7eb);
+}
+
+.bio-person-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: rgba(37, 99, 235, 0.12);
+    color: #2563eb;
+}
+
+.bio-person-name {
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--text-primary, #111827);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.bio-person-id {
+    font-size: 0.76rem;
+    color: var(--text-secondary, #6b7280);
+}
+
+.bio-tabs {
+    display: flex;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    margin-bottom: 1rem;
+    border-radius: 10px;
+    background: var(--bg-secondary, #f3f4f6);
+    border: 1px solid var(--border-color, #e5e7eb);
+}
+
+.bio-tab {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    height: 36px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-secondary, #6b7280);
+    font-size: 0.82rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.bio-tab:hover {
+    color: var(--text-primary, #111827);
+}
+
+.bio-tab.active {
+    background: var(--card-bg, #ffffff);
+    color: #2563eb;
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.bio-viewport {
+    position: relative;
+    width: 100%;
+    max-width: 360px;
+    aspect-ratio: 1 / 1;
+    margin: 0 auto;
+    border-radius: 14px;
+    overflow: hidden;
+    background: #0b1f3a;
+    border: 1px solid var(--border-color, rgba(255, 255, 255, 0.08));
+}
+
+.bio-viewport video,
+.bio-viewport img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.bio-overlay-center {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.65rem;
+    color: rgba(255, 255, 255, 0.88);
+    font-size: 0.8rem;
+    pointer-events: none;
+}
+
+.bio-oval {
+    position: relative;
+    height: 80%;
+    aspect-ratio: 3 / 4;
+    border-radius: 50% 50% 48% 48% / 56% 56% 44% 44%;
+    border: 2px dashed rgba(96, 165, 250, 0.85);
+    overflow: hidden;
+    transition: border-color 0.25s ease, background-color 0.25s ease;
+}
+
+.bio-oval.scanning {
+    border-style: solid;
+    border-color: #60a5fa;
+}
+
+.bio-oval.success {
+    border-style: solid;
+    border-color: #34d399;
+    background: rgba(52, 211, 153, 0.12);
+}
+
+.bio-sweep {
+    position: absolute;
+    inset-inline: 0;
+    top: 0;
+    height: 28%;
+    background: linear-gradient(180deg, rgba(59, 130, 246, 0) 0%, rgba(96, 165, 250, 0.48) 55%, rgba(59, 130, 246, 0) 100%);
+    animation: bioSweep 1.6s ease-in-out infinite;
+}
+
+.bio-dot {
+    position: absolute;
+    width: 6px;
+    height: 6px;
+    margin: -3px 0 0 -3px;
+    border-radius: 50%;
+    background: #93c5fd;
+    box-shadow: 0 0 8px rgba(147, 197, 253, 0.8);
+    animation: bioPulse 1.3s ease-in-out infinite;
+}
+
+.bio-corner {
+    position: absolute;
+    width: 26px;
+    height: 26px;
+    border-color: #60a5fa;
+    border-style: solid;
+    border-width: 0;
+}
+
+.bio-corner.tl { top: 14px; left: 14px; border-top-width: 2.5px; border-left-width: 2.5px; border-top-left-radius: 8px; }
+.bio-corner.tr { top: 14px; right: 14px; border-top-width: 2.5px; border-right-width: 2.5px; border-top-right-radius: 8px; }
+.bio-corner.bl { bottom: 14px; left: 14px; border-bottom-width: 2.5px; border-left-width: 2.5px; border-bottom-left-radius: 8px; }
+.bio-corner.br { bottom: 14px; right: 14px; border-bottom-width: 2.5px; border-right-width: 2.5px; border-bottom-right-radius: 8px; }
+
+.bio-upload-zone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    width: 100%;
+    max-width: 360px;
+    aspect-ratio: 1 / 1;
+    margin: 0 auto;
+    border-radius: 14px;
+    border: 2px dashed var(--border-color, #cbd5e1);
+    background: var(--bg-secondary, #f8fafc);
+    color: var(--text-secondary, #64748b);
+    cursor: pointer;
+    text-align: center;
+    padding: 1.5rem;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.bio-upload-zone:hover {
+    border-color: #3b82f6;
+    background: rgba(59, 130, 246, 0.05);
+}
+
+.bio-upload-icon {
+    width: 52px;
+    height: 52px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--card-bg, #ffffff);
+    border: 1px solid var(--border-color, #e2e8f0);
+    color: #3b82f6;
+}
+
+.bio-error-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 0.75rem;
+    padding: 2rem 1rem;
+}
+
+.bio-error-icon {
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(239, 68, 68, 0.1);
+    color: #ef4444;
+}
+
+.bio-error-icon.neutral {
+    background: var(--bg-secondary, #f3f4f6);
+    color: var(--text-secondary, #6b7280);
+}
+
+.bio-hint {
+    text-align: center;
+    font-size: 0.78rem;
+    color: var(--text-secondary, #6b7280);
+    margin: 0.75rem auto 0;
+    max-width: 360px;
+    line-height: 1.45;
+}
+
+.bio-hint.error {
+    color: #ef4444;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+}
+
+.bio-hint.success {
+    color: #10b981;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+    font-weight: 500;
+}
+
+.bio-scanning-label {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 12px;
+    text-align: center;
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: #ffffff;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+.bio-status-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+    padding: 0.9rem 1rem;
+    border-radius: 10px;
+    background: var(--bg-secondary, rgba(15, 23, 42, 0.03));
+    border: 1px solid var(--border-color, #e5e7eb);
+}
+
+.bio-status-left {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    min-width: 0;
+}
+
+.bio-thumb {
+    width: 56px;
+    height: 56px;
+    border-radius: 10px;
+    object-fit: cover;
+    border: 2px solid #10b981;
+    flex-shrink: 0;
+}
+
+.bio-thumb-placeholder {
+    width: 56px;
+    height: 56px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(245, 158, 11, 0.1);
+    color: #f59e0b;
+    border: 1px dashed rgba(245, 158, 11, 0.5);
+    flex-shrink: 0;
+}
+
+.bio-spinner {
+    animation: bioSpin 0.9s linear infinite;
+}
+
+@keyframes bioSweep {
+    0% { transform: translateY(-20%); }
+    50% { transform: translateY(290%); }
+    100% { transform: translateY(-20%); }
+}
+
+@keyframes bioPulse {
+    0%, 100% { opacity: 0.35; transform: scale(0.9); }
+    50% { opacity: 1; transform: scale(1.25); }
+}
+
+@keyframes bioSpin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}

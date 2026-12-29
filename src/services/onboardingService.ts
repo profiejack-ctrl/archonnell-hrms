@@ -20,6 +20,25 @@ export interface OnboardingUpdate {
     progress: string | number;
 }
 
+export interface RegisterFacePayload {
+    onboarding_id?: number;
+    employee_id?: string | number | null;
+    employee_no?: string | null;
+    face_descriptor: number[];
+    face_image: string;
+}
+
+export interface RegisterFaceResponse {
+    message: string;
+    data: {
+        id: string;
+        employee_no: string;
+        face_registered: boolean;
+        face_image: string | null;
+        face_registered_at: string | null;
+    };
+}
+
 export const onboardingService = {
     page: async (): Promise<OnboardingPage> => {
         const res = await api.get<Partial<OnboardingPage>>('page_onboarding');
@@ -38,4 +57,12 @@ export const onboardingService = {
     },
     charts: () => api.get<{ data: OnboardingCharts }>('onboarding_charts'),
     update: (input: OnboardingUpdate) => api.post<{ message: string }>('update_onboarding', { ...input }),
+    registerFace: (input: RegisterFacePayload) =>
+        api.post<RegisterFaceResponse>('register_employee_face', {
+            onboarding_id: input.onboarding_id,
+            employee_id: input.employee_id ?? undefined,
+            employee_no: input.employee_no ?? undefined,
+            face_descriptor: JSON.stringify(input.face_descriptor),
+            face_image: input.face_image,
+        }),
 };

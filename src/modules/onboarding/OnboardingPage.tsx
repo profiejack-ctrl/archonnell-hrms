@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Circle, CircleCheck, Eye, ListChecks, Pencil, Save, UserRound, UserX } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Circle, CircleCheck, Eye, Handshake, ListChecks, Pencil, Save, ScanFace, UserRound, UserX } from 'lucide-react';
 import Icon from '../../components/Icon';
 import Modal from '../../components/Modal';
 import { assignmentError, DepartmentOptions, positionAfterDepartmentChange, PositionOptions } from '../../components/assignment';
@@ -8,25 +8,39 @@ import { ClearFilters, DateRangeFilter, FilterCount, FilterSelect, SortTh, disti
 import { ChartWrapper, DepartmentBarChart, HiresLineChart } from '../../components/charts';
 import { usePageData } from '../../hooks/usePageData';
 import { onboardingService } from '../../services/onboardingService';
+import { preloadFaceModels } from '../../services/faceMatchService';
 import { ArchonAlert } from '../../utils/alerts';
 import { LockedTag } from '../../components/LockedInfo';
 import { useSearchParams } from 'react-router-dom';
-import { Handshake } from 'lucide-react';
 import { Tabs } from '../attendance/shared';
 import JobOffersSection from './JobOffersSection';
+import BiometricCaptureModal from './BiometricCaptureModal';
 import type { OnboardingRow } from '../../types';
 
 const CONTRACT_BADGE: Record<string, string> = {
     Probationary: 'badge-warning', Contractual: 'badge-info', Regular: 'badge-success', 'Full-time': 'badge-info', 'Part-time': 'badge-secondary',
 };
 
-/** The fixed onboarding checklist the legacy "View Onboarding Details" modal displayed. */
-const VIEW_CHECKLIST = [
+const getChecklist = (faceEnrolled: boolean) => [
     { label: 'Signed Offer Letter', done: true, width: 100, text: 'Done', color: 'var(--success)' },
     { label: 'Tax Forms & Government IDs', done: true, width: 75, text: '75%', color: 'var(--success)' },
+    {
+        label: 'Biometric Facial Profile (WFM Kiosk)',
+        done: faceEnrolled,
+        width: faceEnrolled ? 100 : 0,
+        text: faceEnrolled ? 'Done' : 'Pending',
+        color: faceEnrolled ? 'var(--success)' : 'var(--warning)',
+    },
     { label: 'IT Equipment & Access', done: false, width: 40, text: '40%', color: 'var(--warning)' },
     { label: 'Team Introduction & Training', done: false, width: 10, text: '10%', color: 'var(--warning)' },
 ];
+
+const formatEnrolledDate = (iso?: string | null) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' });
+};
 
 const contractOf = (o: OnboardingRow) => (o.ctr || 'Full-time').trim();
 
@@ -36,16 +50,26 @@ export default function OnboardingPage() {
     const [params, setParams] = useSearchParams();
     const tab = params.get('tab') === 'offers' ? 'offers' : 'onboarding';
     const { data, loading, error, retry, reload } = usePageData(onboardingService.page);
-    const filters = useFilters({ search: '', contract: '', department: '', position: '', status: '', from: '', to: '' });
+    const filters = useFilters({ search: '', contract: '', department: '', position: '', status: '', biometrics: '', from: '', to: '' });
     const f = filters.values;
     const [viewing, setViewing] = useState<OnboardingRow | null>(null);
     const [editing, setEditing] = useState<OnboardingRow | null>(null);
+    const [biometricTarget, setBiometricTarget] = useState<OnboardingRow | null>(null);
+    const [savingBio, setSavingBio] = useState(false);
     const [form, setForm] = useState({ name: '', contract: 'Full-time', dept: '', pos: '', date: '' });
     const [saving, setSaving] = useState(false);
 
+    useEffect(() => {
+        if (tab === 'onboarding') preloadFaceModels();
+    }, [tab]);
+
+    const bioStatus = (o: OnboardingRow) => (o.face_registered ? 'Enrolled' : 'Pending');
+
     const view = useTableView(data?.rows, o => matchesText(f.search, o.eno, o.fname, contractOf(o), o.dep, o.pos, o.dh)
-        && is(f.contract, contractOf(o)) && is(f.department, o.dep) && is(f.position, o.pos) && is(f.status, o.status) && inDateRange(o.dh, f.from, f.to), {
-        no: o => o.eno, name: o => o.fname, contract: o => contractOf(o), department: o => o.dep, position: o => o.pos, hired: o => o.dh,
+        && is(f.contract, contractOf(o)) && is(f.department, o.dep) && is(f.position, o.pos) && is(f.status, o.status)
+        && is(f.biometrics, bioStatus(o)) && inDateRange(o.dh, f.from, f.to), {
+        no: o => o.eno, name: o => o.fname, contract: o => contractOf(o), department: o => o.dep, position: o => o.pos,
+        hired: o => o.dh, biometrics: o => bioStatus(o),
     });
 
     const openEdit = (o: OnboardingRow) => {
@@ -57,6 +81,38 @@ export default function OnboardingPage() {
             date: o.dh ?? '',
         });
         setEditing(o);
+    };
+
+    const handleBiometricCapture = async (imageDataUrl: string, descriptor: number[]) => {
+        if (!biometricTarget) return;
+        setSavingBio(true);
+        try {
+            const res = await onboardingService.registerFace({
+                onboarding_id: biometricTarget.id,
+                employee_id: biometricTarget.employee_id,
+                employee_no: biometricTarget.eno,
+                face_descriptor: descriptor,
+                face_image: imageDataUrl,
+            });
+            const updatedFields = {
+                face_registered: true,
+                face_image: res.data?.face_image ?? imageDataUrl,
+                face_registered_at: res.data?.face_registered_at ?? new Date().toISOString(),
+            };
+            if (viewing && viewing.id === biometricTarget.id) {
+                setViewing({ ...viewing, ...updatedFields });
+            }
+            setBiometricTarget(null);
+            await ArchonAlert.success('Biometric facial profile saved and synced for WFM kiosk clock-in.', {
+                title: 'Biometrics Enrolled',
+                timer: 2200,
+            });
+            await reload();
+        } catch (err) {
+            await ArchonAlert.error('Could not save biometric profile: ' + (err instanceof Error ? err.message : ''));
+        } finally {
+            setSavingBio(false);
+        }
     };
 
     const save = async () => {
@@ -141,6 +197,7 @@ export default function OnboardingPage() {
                             <FilterSelect id="onboardingDeptFilter" label="Departments" value={f.department} onChange={filters.set('department')} options={distinct(rows, o => o.dep)} />
                             <FilterSelect id="onboardingPositionFilter" label="Positions" value={f.position} onChange={filters.set('position')} options={distinct(rows, o => o.pos)} />
                             <FilterSelect id="onboardingStatusFilter" label="Onboarding Statuses" value={f.status} onChange={filters.set('status')} options={distinct(rows, o => o.status)} />
+                            <FilterSelect id="onboardingBioFilter" label="Biometrics" value={f.biometrics} onChange={filters.set('biometrics')} options={['Enrolled', 'Pending']} />
                             <DateRangeFilter id="onboardingHired" label="Hired" from={f.from} to={f.to} onFrom={filters.set('from')} onTo={filters.set('to')} />
                             <ClearFilters id="onboardingClear" active={filters.active} onClear={filters.clear} />
                             <FilterCount shown={view.rows.length} total={rows.length} />
@@ -150,12 +207,12 @@ export default function OnboardingPage() {
                         <div className="card-body no-padding">
                             <table className="data-table" id="onboardingTable">
                                 <thead>
-                                    <tr><SortTh view={view} k="no">Employee ID</SortTh><SortTh view={view} k="name">Name</SortTh><SortTh view={view} k="contract">Contract</SortTh><SortTh view={view} k="department">Department</SortTh><SortTh view={view} k="position">Position</SortTh><SortTh view={view} k="hired">Date Hired</SortTh><th>Actions</th></tr>
+                                    <tr><SortTh view={view} k="no">Employee ID</SortTh><SortTh view={view} k="name">Name</SortTh><SortTh view={view} k="contract">Contract</SortTh><SortTh view={view} k="department">Department</SortTh><SortTh view={view} k="position">Position</SortTh><SortTh view={view} k="hired">Date Hired</SortTh><SortTh view={view} k="biometrics">Biometrics</SortTh><th>Actions</th></tr>
                                 </thead>
                                 <tbody>
                                     {!rows.length && (
                                         <tr className="onboarding-no-records">
-                                            <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text-secondary)' }}>
+                                            <td colSpan={8} style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text-secondary)' }}>
                                                 <Icon as={UserX} style={{ fontSize: '2rem', display: 'block', marginBottom: '0.5rem', opacity: 0.6 }} />
                                                 No onboarding records yet. An onboarding record is created automatically when an applicant is hired from Final Interview.
                                             </td>
@@ -170,14 +227,26 @@ export default function OnboardingPage() {
                                             <td>{o.pos}</td>
                                             <td>{o.dh}</td>
                                             <td>
+                                                <Badge variant={o.face_registered ? 'badge-success' : 'badge-warning'}>
+                                                    {o.face_registered ? 'Enrolled' : 'Pending'}
+                                                </Badge>
+                                            </td>
+                                            <td>
                                                 <button className="table-action-btn" title="View" onClick={() => setViewing(o)}><Icon as={Eye} /></button>
+                                                <button
+                                                    className="table-action-btn"
+                                                    title={o.face_registered ? 'Re-enroll Biometrics' : 'Gather Biometrics'}
+                                                    onClick={() => setBiometricTarget(o)}
+                                                >
+                                                    <Icon as={ScanFace} style={{ color: o.face_registered ? '#10b981' : '#2563eb' }} />
+                                                </button>
                                                 <button className="table-action-btn" title="Edit" onClick={() => openEdit(o)}><Icon as={Pencil} /></button>
                                             </td>
                                         </tr>
                                     ))}
                                     {noneVisible && (
                                         <tr className="onboarding-no-records">
-                                            <td colSpan={7} style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text-secondary)' }}>
+                                            <td colSpan={8} style={{ textAlign: 'center', padding: '2.5rem 1rem', color: 'var(--text-secondary)' }}>
                                                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
                                                     <Icon as={UserX} style={{ fontSize: '2rem', opacity: 0.6 }} />
                                                     <span style={{ fontWeight: 500, fontSize: '0.95rem' }}>No employees found</span>
@@ -206,9 +275,44 @@ export default function OnboardingPage() {
                     </div>
                 </div>
                 <div className="modal-section">
+                    <h4 className="modal-section-title"><Icon as={ScanFace} /> Biometric Gathering (WFM Kiosk Sync)</h4>
+                    <div className="bio-status-card">
+                        <div className="bio-status-left">
+                            {viewing?.face_registered && viewing.face_image ? (
+                                <img src={viewing.face_image} alt={`${viewing.fname || 'Employee'} biometric`} className="bio-thumb" />
+                            ) : (
+                                <div className="bio-thumb-placeholder">
+                                    <Icon as={ScanFace} />
+                                </div>
+                            )}
+                            <div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                                    <strong style={{ fontSize: '0.9rem' }}>Facial Biometric Profile</strong>
+                                    <Badge variant={viewing?.face_registered ? 'badge-success' : 'badge-warning'}>
+                                        {viewing?.face_registered ? 'Enrolled' : 'Pending'}
+                                    </Badge>
+                                </div>
+                                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+                                    {viewing?.face_registered
+                                        ? `Ready for WFM kiosk clock-in${viewing.face_registered_at ? ` · Enrolled ${formatEnrolledDate(viewing.face_registered_at)}` : ''}`
+                                        : 'Capture a live face photo or upload a clear front-facing photo to enroll for WFM kiosk attendance.'}
+                                </div>
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            className={`btn ${viewing?.face_registered ? 'btn-outline' : 'btn-primary'}`}
+                            id="onbGatherBioBtn"
+                            onClick={() => viewing && setBiometricTarget(viewing)}
+                        >
+                            <Icon as={ScanFace} /> {viewing?.face_registered ? 'Re-enroll Face' : 'Register Biometrics'}
+                        </button>
+                    </div>
+                </div>
+                <div className="modal-section">
                     <h4 className="modal-section-title"><Icon as={ListChecks} /> Onboarding Progress</h4>
                     <div className="leave-bars" style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                        {VIEW_CHECKLIST.map(item => (
+                        {getChecklist(!!viewing?.face_registered).map(item => (
                             <div className="leave-item hover-item" key={item.label}>
                                 <div className="leave-label">
                                     <Icon as={item.done ? CircleCheck : Circle} style={{ color: item.done ? '#10b981' : '#9ca3af' }} /> {item.label}
@@ -222,6 +326,15 @@ export default function OnboardingPage() {
                     </div>
                 </div>
             </Modal>
+
+            <BiometricCaptureModal
+                open={!!biometricTarget}
+                employeeName={biometricTarget?.fname || 'New Hire'}
+                employeeNo={biometricTarget?.eno || ''}
+                saving={savingBio}
+                onCapture={handleBiometricCapture}
+                onClose={() => setBiometricTarget(null)}
+            />
 
             <Modal open={!!editing} onClose={() => setEditing(null)} size="lg" zIndex={9999} title={<><Icon as={Pencil} /> Edit Onboarding Record</>}
                 footer={<>
