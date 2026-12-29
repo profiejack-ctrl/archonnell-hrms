@@ -85,6 +85,7 @@ export interface RankedCandidate extends Applicant {
 
 export interface Employee {
     id: number;
+    uuid?: string;
     employee_no: string;
     first_name: string | null;
     middle_name: string | null;
@@ -108,6 +109,10 @@ export interface Employee {
     applied_at?: string | null;
     job_posting_no?: string | null;
     job_posting_title?: string | null;
+    /** Facial biometric profile synced with WFM attendance kiosk. */
+    face_registered?: boolean;
+    face_registered_at?: string | null;
+    face_image?: string | null;
 }
 
 export interface OnboardingRow {

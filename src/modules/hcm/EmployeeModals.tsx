@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Briefcase, CalendarCheck, Contact, Eye, History, Pencil, Save, SquarePen, UserRound } from 'lucide-react';
+import { Briefcase, CalendarCheck, Contact, Eye, History, Pencil, Save, ScanFace, SquarePen, UserRound } from 'lucide-react';
 import { LockedTag } from '../../components/LockedInfo';
 import Modal from '../../components/Modal';
 import Icon from '../../components/Icon';
@@ -10,6 +10,7 @@ import type { Department, Employee, Position } from '../../types';
 /** The employee JSON the legacy tables embedded per row (index.php employee_json). */
 export interface EmployeeView {
     dbId: number;
+    uuid: string;
     employeeNo: string;
     name: string;
     position: string;
@@ -26,6 +27,65 @@ export interface EmployeeView {
     applicationNo: string;
     appliedAt: string;
     jobPosting: string;
+    /** Facial biometric profile synced with WFM attendance kiosk. */
+    faceRegistered: boolean;
+    faceRegisteredAt: string;
+    faceImage: string;
+}
+
+const formatBioDate = (iso?: string) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso;
+    return d.toLocaleDateString('en-PH', { year: 'numeric', month: 'short', day: 'numeric' });
+};
+
+function BiometricStatusCard({
+    employee,
+    onManage,
+    buttonId,
+}: {
+    employee: EmployeeView | null;
+    onManage?: (e: EmployeeView) => void;
+    buttonId: string;
+}) {
+    if (!employee) return null;
+    return (
+        <div className="bio-status-card">
+            <div className="bio-status-left">
+                {employee.faceRegistered && employee.faceImage ? (
+                    <img src={employee.faceImage} alt={`${employee.name || 'Employee'} biometric`} className="bio-thumb" />
+                ) : (
+                    <div className="bio-thumb-placeholder">
+                        <Icon as={ScanFace} />
+                    </div>
+                )}
+                <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: '0.9rem' }}>Facial Biometric Profile</strong>
+                        <span className={`badge ${employee.faceRegistered ? 'badge-success' : 'badge-warning'}`}>
+                            {employee.faceRegistered ? 'Enrolled' : 'Pending'}
+                        </span>
+                    </div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
+                        {employee.faceRegistered
+                            ? `Synced with WFM kiosk clock-in${employee.faceRegisteredAt ? ` · Updated ${formatBioDate(employee.faceRegisteredAt)}` : ''}`
+                            : 'No face profile registered yet. Capture or upload a clear front-facing photo to enroll.'}
+                    </div>
+                </div>
+            </div>
+            {onManage && (
+                <button
+                    type="button"
+                    className={`btn ${employee.faceRegistered ? 'btn-outline' : 'btn-primary'}`}
+                    id={buttonId}
+                    onClick={() => onManage(employee)}
+                >
+                    <Icon as={ScanFace} /> {employee.faceRegistered ? 'Update Biometrics' : 'Register Biometrics'}
+                </button>
+            )}
+        </div>
+    );
 }
 
 export function toEmployeeView(e: Employee | any): EmployeeView {
@@ -37,6 +97,7 @@ export function toEmployeeView(e: Employee | any): EmployeeView {
     const position = e.position || e.position_title || '';
     return {
         dbId: typeof e.id === 'number' ? e.id : (parseInt(String(e.id), 10) || 0),
+        uuid: typeof e.uuid === 'string' ? e.uuid : (typeof e.id === 'string' ? e.id : ''),
         employeeNo: e.employee_no || '',
         name,
         position,
@@ -52,6 +113,9 @@ export function toEmployeeView(e: Employee | any): EmployeeView {
         applicationNo: e.application_no ?? '',
         appliedAt: e.applied_at ? String(e.applied_at).slice(0, 10) : '',
         jobPosting: [e.job_posting_no, e.job_posting_title].filter(Boolean).join(' · '),
+        faceRegistered: Boolean(e.face_registered),
+        faceRegisteredAt: e.face_registered_at ? String(e.face_registered_at) : '',
+        faceImage: typeof e.face_image === 'string' ? e.face_image : '',
     };
 }
 
@@ -59,7 +123,12 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
     return <div className="info-item"><label>{label}</label>{children}</div>;
 }
 
-export function ViewEmployeeModal({ employee, onClose, onRequestChange }: { employee: EmployeeView | null; onClose: () => void; onRequestChange?: (e: EmployeeView) => void }) {
+export function ViewEmployeeModal({ employee, onClose, onRequestChange, onManageBiometrics }: {
+    employee: EmployeeView | null;
+    onClose: () => void;
+    onRequestChange?: (e: EmployeeView) => void;
+    onManageBiometrics?: (e: EmployeeView) => void;
+}) {
     const [shown, setShown] = useState<EmployeeView | null>(null);
     useEffect(() => { if (employee) setShown(employee); }, [employee]);
     const d = employee ?? shown;
@@ -106,6 +175,10 @@ export function ViewEmployeeModal({ employee, onClose, onRequestChange }: { empl
                     <Field label="Date Hired"><div className="info-value"><strong id="viewEmpJoinDate">{v(d?.joinDate)}</strong> {d?.joinDate && <LockedTag />}</div></Field>
                 </div>
             </div>
+            <div className="modal-section">
+                <h4 className="modal-section-title"><Icon as={ScanFace} /> Biometrics (WFM Kiosk Sync)</h4>
+                <BiometricStatusCard employee={d} onManage={onManageBiometrics} buttonId="viewEmpManageBio" />
+            </div>
             {(d?.applicationNo || d?.jobPosting) && (
                 <div className="modal-section">
                     <h4 className="modal-section-title"><Icon as={History} /> Recruitment History</h4>
@@ -125,13 +198,14 @@ export interface EmployeeForm {
     contract: string; status: string; email: string; phone: string; joinDate: string;
 }
 
-export function UpdateEmployeeModal({ employee, departments, positions, onClose, onSave, saving }: {
+export function UpdateEmployeeModal({ employee, departments, positions, onClose, onSave, saving, onManageBiometrics }: {
     employee: EmployeeView | null;
     departments: Department[];
     positions: Position[];
     onClose: () => void;
     onSave: (form: EmployeeForm) => void;
     saving: boolean;
+    onManageBiometrics?: (e: EmployeeView) => void;
 }) {
     const [f, setF] = useState<EmployeeForm>({ name: '', dob: '', gender: '', address: '', position: '', department: '', contract: 'Full-time', status: 'Active', email: '', phone: '', joinDate: '' });
     useEffect(() => {
@@ -220,6 +294,10 @@ export function UpdateEmployeeModal({ employee, departments, positions, onClose,
                     <div className="info-grid">
                         <Field label="Date Hired"><input type="date" className={`form-input${lockedHired ? ' locked-input' : ''}`} id="updEmpJoinDate" value={f.joinDate} readOnly={lockedHired} onChange={set('joinDate')} />{lockedHired && <LockedTag />}</Field>
                     </div>
+                </div>
+                <div className="modal-section">
+                    <h4 className="modal-section-title"><Icon as={ScanFace} /> Biometrics (WFM Kiosk Sync)</h4>
+                    <BiometricStatusCard employee={employee} onManage={onManageBiometrics} buttonId="updEmpManageBio" />
                 </div>
             </form>
         </Modal>
